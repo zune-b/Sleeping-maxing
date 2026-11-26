@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+# overnight recordings and analysis outputs
+*.m4a
+*.wav
+night*.json

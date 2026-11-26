@@ -1,0 +1,15 @@
+{
+  "name": "sleeping-maxing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sound-based sleep tracker: records the bedroom with the phone microphone and scores your sleep.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "analyze": "node cli/analyze.js",
+    "serve": "node scripts/serve.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090b14">
+  <meta name="apple-mobile-web-app-title" content="Sleeping-maxing">
+  <meta name="description" content="Sound-based sleep tracker. Records your bedroom with the phone microphone and scores your sleep. All analysis stays on your phone.">
+  <title>Sleeping-maxing</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- HOME -->
+<main id="home" class="view">
+  <header class="top">
+    <div class="brand"><span class="moon" aria-hidden="true"></span>Sleeping-maxing</div>
+    <button id="btn-about" class="ghost">How it works</button>
+  </header>
+
+  <section id="resume" class="card notice" hidden>
+    <h2>Unfinished recording</h2>
+    <p id="resume-text"></p>
+    <div class="btn-row">
+      <button id="btn-resume" class="secondary">Keep recording</button>
+      <button id="btn-resume-score" class="secondary">Score it now</button>
+      <button id="btn-resume-discard" class="ghost">Discard</button>
+    </div>
+  </section>
+
+  <section id="last-night" class="card hero" hidden></section>
+
+  <section class="card start">
+    <button id="btn-start" class="primary big">Start sleeping</button>
+    <div class="settings">
+      <label class="setting">
+        <span>Smart alarm</span>
+        <span class="switch"><input type="checkbox" id="alarm-on"><span></span></span>
+      </label>
+      <div id="alarm-fields" class="alarm-fields" hidden>
+        <label class="setting">
+          <span>Wake up by</span>
+          <input type="time" id="alarm-time" value="07:00">
+        </label>
+        <label class="setting">
+          <span>Wake-up window</span>
+          <select id="alarm-window">
+            <option value="10">10 min</option>
+            <option value="20">20 min</option>
+            <option value="30" selected>30 min</option>
+            <option value="45">45 min</option>
+          </select>
+        </label>
+        <p class="hint">Rings when you stir in light sleep inside the window, or at the time you set. Keep a backup alarm until you trust it.</p>
+      </div>
+      <label class="setting">
+        <span>Sleep goal</span>
+        <select id="goal">
+          <option value="6">6 h</option>
+          <option value="7">7 h</option>
+          <option value="7.5">7.5 h</option>
+          <option value="8" selected>8 h</option>
+          <option value="8.5">8.5 h</option>
+          <option value="9">9 h</option>
+        </select>
+      </label>
+    </div>
+    <p class="hint">Plug your phone in and lay it next to your pillow, within arm's reach, with the bottom edge (the mic) toward you. Keep this page open; the screen stays on but goes dark.</p>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>History</h2>
+      <label class="ghost small">Import<input type="file" id="import" accept=".json,application/json" hidden></label>
+    </div>
+    <ul id="history" class="history"></ul>
+  </section>
+
+  <p class="disclaimer">Estimates from sound, not a medical device. No audio is stored or uploaded: it is reduced to numbers on your phone as you sleep.</p>
+</main>
+
+<!-- NIGHT (recording) -->
+<main id="night" class="view night" hidden>
+  <div class="night-inner">
+    <div id="clock" class="clock">--:--</div>
+    <div id="elapsed" class="elapsed">Starting…</div>
+    <div class="details" id="night-details">
+      <div class="meter" aria-hidden="true"><div id="meter-fill"></div></div>
+      <div id="c-counts" class="counts">0 movements · 0 snores</div>
+      <div id="alarm-info" class="alarm-info"></div>
+      <div id="status" class="status"></div>
+    </div>
+  </div>
+  <button id="btn-stop" class="hold" aria-label="Hold to stop recording"><span class="hold-fill"></span><span class="hold-label">Hold to stop</span></button>
+</main>
+
+<!-- ALARM -->
+<main id="alarm" class="view alarm" hidden>
+  <div class="alarm-inner">
+    <div id="alarm-clock" class="clock">--:--</div>
+    <p class="alarm-title">Good morning</p>
+    <p id="alarm-reason" class="hint"></p>
+  </div>
+  <button id="btn-alarm-stop" class="primary big">Stop alarm</button>
+</main>
+
+<!-- RESULT -->
+<main id="result" class="view" hidden>
+  <header class="top">
+    <button id="btn-back" class="ghost">‹ Back</button>
+    <div id="res-date" class="res-date"></div>
+    <span class="spacer"></span>
+  </header>
+
+  <section class="card score-card">
+    <div id="ring" class="ring"></div>
+    <div class="score-side">
+      <div id="res-rating" class="rating"></div>
+      <div id="res-times" class="times"></div>
+      <div id="res-asleep" class="asleep"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Sleep stages</h2>
+    <canvas id="hypno" class="chart"></canvas>
+    <div id="stage-bars" class="stage-bars"></div>
+  </section>
+
+  <section class="card">
+    <h2>Sounds</h2>
+    <canvas id="sound" class="chart"></canvas>
+    <div class="legend">
+      <span><i class="sw sound"></i>Loudness</span>
+      <span><i class="sw snore"></i>Snoring</span>
+      <span><i class="sw move"></i>Movement</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Score breakdown</h2>
+    <div id="parts" class="parts"></div>
+  </section>
+
+  <section class="card">
+    <h2>Details</h2>
+    <dl id="metrics" class="metrics"></dl>
+  </section>
+
+  <section class="card">
+    <h2>Insights</h2>
+    <ul id="insights" class="insights"></ul>
+  </section>
+
+  <div class="btn-row actions">
+    <button id="btn-export" class="secondary">Export .json</button>
+    <button id="btn-delete" class="ghost danger">Delete night</button>
+  </div>
+  <p class="disclaimer">Stages are estimated from movement, breathing rhythm and typical sleep-cycle timing. Treat them as a trend, not a diagnosis.</p>
+</main>
+
+<dialog id="about" class="sheet">
+  <h2>How it works</h2>
+  <ol class="how">
+    <li><b>Listen.</b> Every ~50 ms the microphone signal is turned into a few numbers: loudness, how much energy is in low, mid and high frequencies, and how tonal it is. The audio itself is thrown away.</li>
+    <li><b>Detect sounds.</b> Anything clearly above the room's background level becomes an event. Short sounds that repeat with your breathing rhythm are breaths, or snores if they're low and buzzy. Irregular rustles are movement. Long sounds are noise (traffic, talking).</li>
+    <li><b>Asleep or awake.</b> Every 30 s gets an activity value from movement. A weighted window over neighbouring minutes decides sleep vs. wake, the same idea wrist actigraphy uses.</li>
+    <li><b>Stages.</b> Sleep runs in ~90 min cycles, and you tend to shift position between them. Quiet stretches with very regular breathing early in a cycle are scored deep; quiet stretches with irregular breathing late in a cycle are REM; the rest is light.</li>
+    <li><b>Score.</b> Duration 30%, efficiency 20%, restfulness 15%, time to fall asleep 10%, deep sleep 10%, snoring 10%, REM 5%.</li>
+  </ol>
+  <p class="hint">Accuracy: published sound-only research reaches roughly 70–76% agreement with lab sleep studies for wake / REM / non-REM. This app uses simpler, explainable rules, so treat stage numbers as rough trends.</p>
+  <form method="dialog"><button class="secondary">Close</button></form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
