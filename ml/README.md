@@ -60,5 +60,13 @@ python3 ml/train.py ml/work/synth --name "Synthetic smoke test" --out ml/work/sy
 ```
 
 Synthetic nights come from `test/synth.js`, which is built on the same
-assumptions as the detector, so their scores say nothing about real accuracy.
-Models trained on them are marked `synthetic` and the app refuses to use them.
+assumptions as the detector, so their scores say nothing about real accuracy
+(on 24 synthetic nights: model 98.5% vs. rules 76.9%, because each synthetic
+stage has its own audio signature). Models trained on them are marked
+`synthetic` and the app refuses to use them.
+
+What the smoke test did catch: normalizing features against the night's
+*median* made awake time look like REM on recordings that are short or mostly
+awake/snoring. Features are now relative to the night's quiet baseline (10th
+percentile), and `--rules` on the CLI lets you compare against the built-in
+stager on any recording.

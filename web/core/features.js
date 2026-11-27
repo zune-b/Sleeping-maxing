@@ -10,7 +10,7 @@ import { EPOCH_SEC } from './analyzer.js';
 
 // Bump whenever the feature list or any computation changes; models record
 // the version they were trained with and refuse to run on another.
-export const FEATURE_VERSION = 2;
+export const FEATURE_VERSION = 3;
 
 const CONTEXT = [2, 10, 30]; // half-widths in epochs: ±1, ±5, ±15 minutes
 const CAP = 120; // cap for "epochs since/until movement"
@@ -57,9 +57,9 @@ function baseValues(log) {
   return v;
 }
 
-function nightMedian(v, key) {
+function nightQuantile(v, key, q) {
   const xs = v.map((e) => e[key]).filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
-  return xs.length ? xs[xs.length >> 1] : NaN;
+  return xs.length ? xs[Math.min(xs.length - 1, Math.floor(q * xs.length))] : NaN;
 }
 
 /** Mean of finite values in [i-h, i+h]. */
@@ -86,11 +86,13 @@ export function epochFeatures(log) {
   const v = baseValues(log);
   const n = v.length;
 
-  // Loudness-type values relative to this night's median: removes the effect
-  // of microphone gain and distance, which differ between phones and nights.
+  // Loudness-type values relative to this night's quiet baseline (its 10th
+  // percentile): removes the effect of microphone gain and distance, which
+  // differ between phones and nights. Not the median: how much of a recording
+  // is awake or snoring varies a lot, and that drags the median around.
   for (const key of ['ex', 'spread', 'p50x', 'es']) {
-    const med = nightMedian(v, key);
-    for (const e of v) e[`${key}Rel`] = e[key] - med;
+    const base = nightQuantile(v, key, 0.1);
+    for (const e of v) e[`${key}Rel`] = e[key] - base;
   }
 
   const series = (key) => v.map((e) => e[key]);
