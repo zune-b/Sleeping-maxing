@@ -1,9 +1,19 @@
 import { analyzeNight, fmtH } from './core/night.js';
+import { loadModel } from './core/model.js';
 import { NightRecorder, Chime } from './recorder.js';
 import { drawHypnogram, drawSound, STAGE_ROWS, STAGE_LABELS } from './charts.js';
 import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
+
+// Trained sleep-stage model (see ml/). If the file isn't there, the app uses
+// its built-in rules. Synthetic test models are never used.
+let model = null;
+const modelReady = loadModel('models/stager.json').then((m) => {
+  model = m && !m.meta?.synthetic ? m : null;
+  return model;
+});
+const analyze = (log, goal) => analyzeNight(log, { targetSleepHours: goal, model });
 const views = ['home', 'night', 'alarm', 'result'];
 
 function show(view) {
@@ -230,7 +240,8 @@ async function finishNight() {
 }
 
 async function saveLog(log, goal) {
-  const r = analyzeNight(log, { targetSleepHours: goal });
+  await modelReady;
+  const r = analyze(log, goal);
   const night = {
     id: String(log.start),
     log,
@@ -284,12 +295,19 @@ async function openNight(id) {
   const night = await store.getNight(id);
   if (!night) return;
   currentNight = night;
+  await modelReady;
   show('result');
-  renderResult(night);
+  const r = renderResult(night);
+  // Scores are recomputed on open (the model or rules may have improved since
+  // the night was saved); keep the history list in step.
+  if (night.summary.score !== r.score.total || night.summary.asleepMin !== r.metrics.asleepMin) {
+    night.summary = { ...night.summary, score: r.score.total, rating: r.score.rating, asleepMin: r.metrics.asleepMin };
+    store.saveNight(night).catch(() => {});
+  }
 }
 
 function renderResult(night) {
-  const r = analyzeNight(night.log, { targetSleepHours: night.goal ?? settings.goal });
+  const r = analyze(night.log, night.goal ?? settings.goal);
   const m = r.metrics;
   $('res-date').textContent = dateFmt(r.start);
   $('ring').innerHTML = ringSvg(r.score.total);
@@ -334,8 +352,15 @@ function renderResult(night) {
   ];
   $('metrics').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
 
+  $('staging-note').textContent = r.staging.method === 'model'
+    ? `Stages from a model trained on ${r.staging.trainedOn}${model?.meta?.cv
+      ? `; it agreed with expert-scored sleep studies ${Math.round(model.meta.cv.accuracy * 100)}% of the time in validation`
+      : ''}. Treat them as a trend, not a diagnosis.`
+    : 'Stages are estimated from movement, breathing rhythm and typical sleep-cycle timing. Treat them as a trend, not a diagnosis.';
+
   const ul = $('insights');
   ul.replaceChildren(...r.insights.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  return r;
 }
 
 // ------------------------------------------------------------------ import / export

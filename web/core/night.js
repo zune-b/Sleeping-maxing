@@ -8,8 +8,12 @@
 //   sleep epochs -> cycles (position shifts roughly every 70-110 min)
 //   cycle phase + quietness + breathing regularity -> light / deep / REM
 //   stages -> metrics -> weighted score
+//
+// If a trained model is passed (see model.js / ml/), it replaces the three
+// rule-based staging steps; onset detection, metrics and the score stay the same.
 
 import { EPOCH_SEC } from './analyzer.js';
+import { stageWithModel } from './model.js';
 
 const EPM = 60 / EPOCH_SEC; // epochs per minute
 
@@ -20,7 +24,7 @@ const WAKE_THRESHOLD = 1.2;
 
 export const STAGES = ['wake', 'rem', 'light', 'deep'];
 
-export function analyzeNight(log, { targetSleepHours = 8 } = {}) {
+export function analyzeNight(log, { targetSleepHours = 8, model = null } = {}) {
   const n = log.epochs.length;
   const ep = Array.from({ length: n }, (_, i) => {
     const e = log.epochs[i] || { gap: true };
@@ -56,10 +60,22 @@ export function analyzeNight(log, { targetSleepHours = 8 } = {}) {
     e.activity = e.moveN + 0.5 * e.moveSec + 0.5 * e.soundN + 0.05 * e.noiseSec;
   }
 
-  scoreSleepWake(ep);
-  const { onset, final } = findSleepPeriod(ep);
-  const cycles = onset >= 0 ? findCycles(ep, onset, final) : [];
-  if (onset >= 0) assignStages(ep, cycles);
+  let onset, final, cycles;
+  const method = model && n ? 'model' : 'rules';
+  if (method === 'model') {
+    const { stages } = stageWithModel(log, model);
+    for (let i = 0; i < n; i++) {
+      ep[i].stage = stages[i] === 'gap' ? 'gap' : stages[i] === 'wake' ? 'wake' : 'sleep';
+    }
+    ({ onset, final } = findSleepPeriod(ep));
+    for (let i = 0; i < n; i++) if (ep[i].stage === 'sleep') ep[i].stage = stages[i];
+    cycles = onset >= 0 ? cyclesFromStages(ep, onset, final) : [];
+  } else {
+    scoreSleepWake(ep);
+    ({ onset, final } = findSleepPeriod(ep));
+    cycles = onset >= 0 ? findCycles(ep, onset, final) : [];
+    if (onset >= 0) assignStages(ep, cycles);
+  }
 
   const metrics = computeMetrics(log, ep, onset, final, cycles);
   const score = computeScore(metrics, targetSleepHours);
@@ -76,6 +92,9 @@ export function analyzeNight(log, { targetSleepHours = 8 } = {}) {
     metrics,
     score,
     insights,
+    staging: method === 'model'
+      ? { method, model: model.meta?.name || 'model', trainedOn: model.meta?.trainedOn || null }
+      : { method },
   };
 }
 
@@ -184,6 +203,20 @@ function findCycles(ep, onset, final) {
     cycles.push([a, bestJ - 1]);
     a = bestJ;
   }
+  return cycles;
+}
+
+/** With model stages: a cycle ends where a REM period (>= 1.5 min) ends. */
+function cyclesFromStages(ep, onset, final) {
+  const cycles = [];
+  let a = onset;
+  let remRun = 0;
+  for (let i = onset; i <= final; i++) {
+    if (ep[i].stage === 'rem') { remRun++; continue; }
+    if (remRun >= 3 && i - a >= 30 * EPM) { cycles.push([a, i - 1]); a = i; }
+    remRun = 0;
+  }
+  if (a <= final) cycles.push([a, final]);
   return cycles;
 }
 

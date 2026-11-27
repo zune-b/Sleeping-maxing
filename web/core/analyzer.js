@@ -109,7 +109,7 @@ export class SoundAnalyzer {
   }
 
   _newEpochAcc() {
-    return { pow: 0, max: -Infinity, floor: 0, n: 0 };
+    return { pow: 0, max: -Infinity, floor: 0, n: 0, dbs: [], low: 0, mid: 0, high: 0, flat: 0 };
   }
 
   /** Feed mono samples in [-1, 1]. */
@@ -187,6 +187,11 @@ export class SoundAnalyzer {
     ep.pow += ss / frame.length;
     ep.max = Math.max(ep.max, db);
     ep.floor += this.floor ?? db;
+    ep.dbs.push(db);
+    ep.low += bands.low;
+    ep.mid += bands.mid;
+    ep.high += bands.high;
+    ep.flat += flatness;
     ep.n++;
 
     this.t += this.frameSec;
@@ -359,17 +364,40 @@ export class SoundAnalyzer {
       out = { gap: true };
     } else {
       const { reg, rate } = this._breathing(i);
+      const dbs = ep.dbs.sort((a, b) => a - b);
+      const pct = (q) => dbs[Math.min(dbs.length - 1, Math.floor(q * dbs.length))];
       out = {
         db: round(toDb(ep.pow / ep.n), 1),
         max: round(ep.max, 1),
         floor: round(ep.floor / ep.n, 1),
         reg,
         rate,
+        // Extra per-epoch statistics, used as model features (see features.js).
+        p10: round(pct(0.1), 1),
+        p50: round(pct(0.5), 1),
+        p90: round(pct(0.9), 1),
+        lo: round(toDb(ep.low / ep.n), 1),
+        mi: round(toDb(ep.mid / ep.n), 1),
+        hi: round(toDb(ep.high / ep.n), 1),
+        fl: round(ep.flat / ep.n, 3),
+        es: this._envelopeSpread(),
       };
     }
     this.epochs[i] = out;
     this._pruneBreaths();
     this.onEpoch(out, i);
+  }
+
+  /** Spread (SD, dB) of the breath-band envelope over the last 30 s. */
+  _envelopeSpread() {
+    const x = this.env.slice(-EPOCH_SEC * ENV_HZ);
+    if (x.length < 10) return null;
+    let m = 0;
+    for (const v of x) m += v;
+    m /= x.length;
+    let v2 = 0;
+    for (const v of x) v2 += (v - m) * (v - m);
+    return round(Math.sqrt(v2 / x.length), 2);
   }
 
   /**

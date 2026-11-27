@@ -40,8 +40,11 @@ export function defaultScript() {
   ];
 }
 
-/** Expand the script into a per-30s-epoch truth array and an event timeline. */
-export function plan(script, seed = 1) {
+/**
+ * Expand the script into a per-30s-epoch truth array and an event timeline.
+ * opts.moveRate scales how often people move (2 = twice as restless).
+ */
+export function plan(script, seed = 1, { moveRate = 1 } = {}) {
   const rand = rng(seed);
   const truth = [];
   const events = []; // {t, dur, type, amp}
@@ -58,7 +61,7 @@ export function plan(script, seed = 1) {
     const gap = { wake: [10, 40], light: [240, 720], deep: [1e9, 1e9], rem: [300, 900], shift: [8, 20] }[stage];
     while (next < end) {
       events.push({ t: next, dur: 0.4 + rand() * 2.2, type: 'move', amp: 0.02 + rand() * 0.04 });
-      next += gap[0] + rand() * (gap[1] - gap[0]);
+      next += (gap[0] + rand() * (gap[1] - gap[0])) / moveRate;
     }
     t = end;
   }
@@ -72,8 +75,10 @@ export function plan(script, seed = 1) {
 
 /**
  * Generate audio second by second. Calls emit(Float32Array) once per second.
+ * opts scale the room noise, breathing, snoring and movement loudness.
  */
-export function synthesize({ events, stageAt, totalSec }, emit, seed = 2) {
+export function synthesize({ events, stageAt, totalSec }, emit, seed = 2,
+  { room = 1, breath = 1, snoreAmp = 1, move = 1 } = {}) {
   const rand = rng(seed);
   const gauss = () => {
     const u = rand() || 1e-9, v = rand();
@@ -102,7 +107,7 @@ export function synthesize({ events, stageAt, totalSec }, emit, seed = 2) {
       // Room noise: low-passed white noise.
       const w = gauss();
       lp1 += 0.05 * (w - lp1);
-      let x = 0.004 * lp1;
+      let x = 0.004 * room * lp1;
 
       // Breathing: band-limited noise, gated by inhalation/exhalation.
       breathPhase += rate / SR;
@@ -110,7 +115,7 @@ export function synthesize({ events, stageAt, totalSec }, emit, seed = 2) {
       const gate = ph < 0.4 ? Math.sin((Math.PI * ph) / 0.4) : ph < 0.9 ? 0.6 * Math.sin((Math.PI * (ph - 0.4)) / 0.5) : 0;
       lp2 += 0.3 * (w - lp2);
       hp = lp2 - (hp + 0.02 * (lp2 - hp));
-      x += 0.0035 * gate * gate * lp2;
+      x += 0.0035 * breath * gate * gate * lp2;
 
       // Snoring on inhalation: harmonic buzz around 90-110 Hz.
       if (snore && ph < 0.35) {
@@ -118,7 +123,7 @@ export function synthesize({ events, stageAt, totalSec }, emit, seed = 2) {
         const env = Math.sin((Math.PI * ph) / 0.35);
         let s = 0;
         for (let h = 1; h <= 4; h++) s += Math.sin(2 * Math.PI * h * snorePhase) / h;
-        x += 0.03 * env * s;
+        x += 0.03 * snoreAmp * env * s;
       }
 
       // Transient events.
@@ -126,12 +131,47 @@ export function synthesize({ events, stageAt, totalSec }, emit, seed = 2) {
         if (t < e.t || t > e.t + e.dur) continue;
         const u = (t - e.t) / e.dur;
         const env = Math.min(1, u * 10) * (1 - u);
-        if (e.type === 'move') x += e.amp * env * (gauss() * 0.7 + 0.3 * lp2);
-        else x += e.amp * Math.sin(Math.PI * u) * lp1 * 4; // car: low rumble
+        if (e.type === 'move') x += move * e.amp * env * (gauss() * 0.7 + 0.3 * lp2);
+        else x += room * e.amp * Math.sin(Math.PI * u) * lp1 * 4; // car: low rumble
       }
       buf[i] = x;
     }
     for (let k = active.length - 1; k >= 0; k--) if (active[k].t + active[k].dur < sec) active.splice(k, 1);
     emit(buf);
   }
+}
+
+/** A random but plausible night script (for training-pipeline tests). */
+export function randomScript(seed) {
+  const rand = rng(seed);
+  const m = (x) => Math.max(0.5, Math.round(x * 2) / 2); // whole epochs
+  const s = [['wake', m(5 + rand() * 35)]];
+  const cycles = 4 + Math.floor(rand() * 3);
+  const snorer = rand() < 0.5;
+  const deepBase = [0.35, 0.3, 0.15, 0.08, 0.05, 0.03];
+  const remBase = [0.1, 0.18, 0.25, 0.3, 0.35, 0.35];
+  for (let c = 0; c < cycles; c++) {
+    const len = 75 + rand() * 35;
+    const deep = Math.max(0, deepBase[c] + (rand() - 0.5) * 0.1);
+    const rem = Math.min(0.45, remBase[c] + (rand() - 0.5) * 0.1);
+    const light = 1 - deep - rem;
+    s.push(['light', m(len * light * 0.5)]);
+    if (deep * len >= 2) s.push(['deep', m(deep * len), { snore: snorer && rand() < 0.8 }]);
+    s.push(['light', m(len * light * 0.5), { snore: snorer && rand() < 0.3 }]);
+    s.push(['rem', m(rem * len)]);
+    s.push(['shift', 1]);
+    if (rand() < 0.25) s.push(['wake', m(2 + rand() * 8)]);
+  }
+  s.push(['wake', m(3 + rand() * 20)]);
+  return s;
+}
+
+/** Random loudness/restlessness settings for a synthetic sleeper and room. */
+export function randomConditions(seed) {
+  const rand = rng(seed * 7919 + 13);
+  const logU = (a, b) => Math.exp(Math.log(a) + rand() * (Math.log(b) - Math.log(a)));
+  return {
+    moveRate: logU(0.6, 1.8),
+    audio: { room: logU(0.5, 3), breath: logU(0.4, 1.5), snoreAmp: logU(0.3, 1.5), move: logU(0.5, 2) },
+  };
 }

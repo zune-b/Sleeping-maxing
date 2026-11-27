@@ -60,6 +60,16 @@ node cli/analyze.js night.m4a --json night.json
 It prints a report with an ASCII hypnogram. **Import** `night.json` on the
 web app's home screen to see the full charts.
 
+## Machine-learning sleep stager
+
+Sleep Cycle's edge is a model trained on lots of labeled nights. `ml/` is the
+pipeline to do the same with open data: it runs the app's own analyzer on
+nights where experts scored the stages from a lab sleep study, trains
+gradient-boosted trees plus an HMM, validates night by night against those
+expert labels and the built-in rules, and exports `web/models/stager.json`.
+The app and CLI then use the model automatically. See [`ml/README.md`](ml/README.md)
+for the datasets (a 2025 smartphone-audio + PSG set and PSG-Audio) and commands.
+
 ## Run locally / develop
 
 ```sh
@@ -73,10 +83,13 @@ No dependencies to install.
 web/
   core/analyzer.js   streaming audio → events (movement, breath, snore, noise) + 30-s epochs
   core/night.js      epochs → sleep/wake, cycles, stages, metrics, score, insights
+  core/features.js   per-epoch model features (shared by training and the app)
+  core/model.js      runs a trained model: boosted trees + HMM smoothing
   core/fft.js        small FFT
   recorder.js        mic capture, wake lock, interruption recovery, alarm chime
   app.js, charts.js, store.js, index.html, style.css   the iPhone UI
 cli/analyze.js       score an audio file via ffmpeg
+ml/                  dataset prep (prepare.js) and training (train.py)
 test/synth.js        synthetic bedroom audio with a known true hypnogram
 docs/RESEARCH.md     research notes and sources
 ```

@@ -65,5 +65,9 @@ export function renderReport(r) {
   }
   out.push('');
   for (const tip of r.insights) out.push(`  • ${tip}`);
+  out.push('');
+  out.push(r.staging?.method === 'model'
+    ? `  Stages: ML model (${r.staging.trainedOn})`
+    : '  Stages: built-in rules (no trained model found)');
   return out.join('\n');
 }

@@ -4,3 +4,7 @@ node_modules/
 *.m4a
 *.wav
 night*.json
+# ML: downloaded datasets and prepared nights (large; regenerate with ml/prepare.js)
+ml/data/
+ml/work/
+__pycache__/

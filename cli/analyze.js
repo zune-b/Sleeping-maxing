@@ -5,20 +5,31 @@
 //   node cli/analyze.js night.m4a [--start 2026-11-26T23:10] [--target 8] [--json out.json]
 
 import { spawn, execFileSync } from 'node:child_process';
-import { statSync, writeFileSync } from 'node:fs';
+import { statSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { SoundAnalyzer } from '../web/core/analyzer.js';
 import { analyzeNight } from '../web/core/night.js';
 import { renderReport } from './report.js';
 
 const SAMPLE_RATE = 16000;
+const DEFAULT_MODEL = new URL('../web/models/stager.json', import.meta.url);
+
+function loadModelFile(path) {
+  const file = path || (existsSync(DEFAULT_MODEL) ? DEFAULT_MODEL : null);
+  if (!file) return null;
+  const m = JSON.parse(readFileSync(file, 'utf8'));
+  if (m.meta?.synthetic && !path) return null; // never use a synthetic test model by default
+  return m;
+}
 
 function parseArgs(argv) {
-  const args = { file: null, start: null, target: 8, json: null };
+  const args = { file: null, start: null, target: 8, json: null, model: null, rules: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--start') args.start = argv[++i];
     else if (a === '--target') args.target = Number(argv[++i]);
     else if (a === '--json') args.json = argv[++i];
+    else if (a === '--model') args.model = argv[++i];
+    else if (a === '--rules') args.rules = true;
     else if (a === '-h' || a === '--help') args.help = true;
     else if (!args.file) args.file = a;
     else throw new Error(`Unexpected argument: ${a}`);
@@ -85,7 +96,7 @@ export function analyzeFile(file, { startTime, onProgress } = {}) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help || !args.file) {
-    console.log('Usage: node cli/analyze.js <recording> [--start ISO-time] [--target hours] [--json out.json]');
+    console.log('Usage: node cli/analyze.js <recording> [--start ISO-time] [--target hours] [--json out.json] [--model model.json | --rules]');
     process.exit(args.file ? 0 : 1);
   }
   const startTime = startTimeFor(args.file, args);
@@ -95,7 +106,8 @@ async function main() {
     onProgress: (sec) => process.stderr.write(`\r  analyzed ${(sec / 3600).toFixed(1)} h of audio…`),
   });
   process.stderr.write(`\r  analyzed ${((log.end - log.start) / 3.6e6).toFixed(2)} h in ${((Date.now() - t0) / 1000).toFixed(0)} s\n`);
-  const result = analyzeNight(log, { targetSleepHours: args.target });
+  const model = args.rules ? null : loadModelFile(args.model);
+  const result = analyzeNight(log, { targetSleepHours: args.target, model });
   console.log(renderReport(result));
   if (args.json) {
     writeFileSync(args.json, JSON.stringify({ log, result }));

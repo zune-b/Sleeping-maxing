@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { predictProba, viterbi, stageWithModel } from '../web/core/model.js';
+import { epochFeatures } from '../web/core/features.js';
+import { analyzeNight } from '../web/core/night.js';
+import { SoundAnalyzer } from '../web/core/analyzer.js';
+import { plan, synthesize, SR } from './synth.js';
+
+// A tiny model trained by ml/train.py on synthetic nights. It only exists to
+// check that JS inference matches Python exactly; it is NOT a real stager.
+const FIXTURE = new URL('./fixtures/tiny-model.json', import.meta.url);
+const model = existsSync(FIXTURE) ? JSON.parse(readFileSync(FIXTURE, 'utf8')) : null;
+
+test('JS tree inference matches LightGBM (parity samples)', { skip: !model && 'no fixture model' }, () => {
+  for (const { x, p } of model.parity) {
+    const q = predictProba(model, x.map((v) => (v === null ? NaN : v)));
+    q.forEach((v, c) => assert.ok(Math.abs(v - p[c]) < 1e-4, `class ${c}: ${v} vs ${p[c]}`));
+  }
+});
+
+test('viterbi follows strong evidence and smooths single-epoch flicker', () => {
+  const hmm = {
+    start: [0.97, 0.01, 0.01, 0.01],
+    trans: [
+      [0.9, 0.08, 0.01, 0.01],
+      [0.03, 0.9, 0.04, 0.03],
+      [0.01, 0.07, 0.92, 0.0001],
+      [0.03, 0.06, 0.0001, 0.91],
+    ],
+    prior: [0.25, 0.25, 0.25, 0.25],
+    alpha: 1,
+  };
+  const P = (c, conf = 0.7) => [0, 1, 2, 3].map((k) => (k === c ? conf : (1 - conf) / 3));
+  const seq = [P(0), P(0), P(1), P(1), P(1), P(0, 0.4), P(1), P(1), P(2), P(2), P(2), P(2)];
+  const path = viterbi(seq, hmm);
+  assert.deepEqual(path, [0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2]);
+  // Gaps (null) get bridged by the surrounding evidence.
+  const flat = { ...hmm, start: [0.25, 0.25, 0.25, 0.25] };
+  assert.deepEqual(viterbi([P(1), P(1), null, P(1), P(1)], flat), [1, 1, 1, 1, 1]);
+  // A strong prior to start awake outweighs one uncertain epoch.
+  assert.deepEqual(viterbi([P(1), null, P(1)], hmm), [0, 0, 0]);
+});
+
+test('features have a fixed layout and survive gaps', () => {
+  const a = new SoundAnalyzer({ sampleRate: SR, startTime: 0 });
+  const p = plan([['light', 3]], 3);
+  synthesize(p, (b) => a.push(b));
+  a.resync(5 * 60 * 1000);
+  synthesize(plan([['light', 2]], 4), (b) => a.push(b));
+  const log = a.finish();
+  const { names, rows, gap } = epochFeatures(log);
+  assert.equal(new Set(names).size, names.length);
+  assert.ok(rows.every((r) => r.length === names.length));
+  assert.ok(gap.some(Boolean) && !gap.every(Boolean));
+});
+
+test('analyzeNight uses a model when given one', { skip: !model && 'no fixture model' }, () => {
+  const p = plan([['wake', 10], ['light', 20], ['deep', 20], ['light', 10], ['rem', 15], ['wake', 5]], 11);
+  const a = new SoundAnalyzer({ sampleRate: SR, startTime: 0 });
+  synthesize(p, (b) => a.push(b));
+  const log = a.finish();
+  const r = analyzeNight(log, { model });
+  assert.equal(r.staging.method, 'model');
+  assert.equal(r.epochs.length, log.epochs.length);
+  assert.ok(r.epochs.every((e) => ['wake', 'light', 'deep', 'rem', 'gap'].includes(e.stage)));
+  const { stages } = stageWithModel(log, model);
+  assert.equal(stages.length, log.epochs.length);
+  assert.equal(analyzeNight(log).staging.method, 'rules');
+});
