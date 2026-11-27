@@ -57,3 +57,12 @@ test('RML staging becomes one row per 30-s epoch', async () => {
   assert.deepEqual(['Wake', 'NonREM1', 'NonREM2', 'NonREM3', 'REM', 'Unscored'].map(normStage),
     ['wake', 'light', 'light', 'deep', 'rem', null]);
 });
+
+test('Tao 2025 stage file: clock times become seconds, across midnight', async () => {
+  const { stageCsvToRows } = await import('../ml/datasets/tao2025.js');
+  const csv = 'position (epoch),absolute position (hh:mm:ss.ms),Default Staging Set ("stage")\n'
+    + '1,23:59:00.000,W\n2,23:59:30.000,N1\n3,00:00:00.000,N2\n4,00:00:30.000,R\n';
+  assert.deepEqual(stageCsvToRows(csv), [
+    { t: 0, stage: 'W' }, { t: 30, stage: 'N1' }, { t: 60, stage: 'N2' }, { t: 90, stage: 'R' },
+  ]);
+});

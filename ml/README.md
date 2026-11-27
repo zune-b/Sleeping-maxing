@@ -30,7 +30,28 @@ Not usable here: Sleep-EDF / MESA / SHHS (no audio); the Korean smartphone-audio
 studies (Hong et al. 2022/2023; data not public); AudioSet snoring (YouTube clips,
 no sleep stages).
 
-## Steps
+## Quick start with the smartphone dataset (Tao 2025)
+
+Science Data Bank lets anyone browse the files, but **downloading needs a free
+account** (anonymous downloads get "Forbidden"). The full dataset is 57 GB; only
+two files per patient are needed (~17 GB for all 50):
+
+1. Create an account at https://www.scidb.cn and open
+   https://doi.org/10.57760/sciencedb.19070 (latest version, folder `Data`).
+2. For each patient folder `01`…`50`, download `NN_phone.wav` and
+   `NN_sleep_stage.csv` into `ml/data/tao/NN/`.
+3. Run:
+   ```sh
+   node ml/datasets/tao2025.js ml/data/tao
+   node ml/prepare.js manifest ml/data/tao/manifest.jsonl --out ml/work/tao --jobs 4
+   pip install lightgbm scikit-learn numpy
+   python3 ml/train.py ml/work/tao --name "Sleep stager (Tao 2025)" \
+       --out web/models/stager.json --report ml/reports/stager.md
+   ```
+4. Read `ml/reports/stager.md`. Ship the model (commit `web/models/stager.json`)
+   only if it beats the rules there.
+
+## Steps (any dataset)
 
 1. **Download** a dataset into `ml/data/<name>/` (see the dataset pages above).
 2. **Convert labels** to one CSV per night: `start_sec,stage` rows with stages
