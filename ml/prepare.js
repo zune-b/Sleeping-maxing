@@ -59,7 +59,7 @@ export function readLabels(file) {
 }
 
 /** Label for each analyzer epoch, taken at the epoch's midpoint. -1 = unknown. */
-function alignLabels(labels, nEpochs, offsetSec) {
+export function alignLabels(labels, nEpochs, offsetSec) {
   const y = new Array(nEpochs).fill(-1);
   let k = 0;
   for (let i = 0; i < nEpochs; i++) {
@@ -72,7 +72,7 @@ function alignLabels(labels, nEpochs, offsetSec) {
   return y;
 }
 
-function toRecord(id, source, log, y) {
+export function toRecord(id, source, log, y) {
   const { names, rows, gap } = epochFeatures(log);
   const rules = analyzeNight(log).epochs.map((e) => CLASSES.indexOf(e.stage));
   return {
