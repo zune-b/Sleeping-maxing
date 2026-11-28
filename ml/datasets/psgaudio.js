@@ -6,6 +6,10 @@
 //
 //   node ml/datasets/psgaudio.js [--limit 40] [--jobs 2]
 //
+// With --sounds, collects training seconds for the sound classifier instead
+// (ml/work/psgsounds/<id>.json): seconds inside the hospital's snore events are
+// "snore", sounds >= 15 s away from any snore event are "other" (subsampled).
+//
 // Skips patients whose night is incomplete in the mirror and patients on the
 // split-night CPAP protocol (a CPAP machine changes the room's sound).
 
@@ -13,10 +17,12 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, existsSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { analyzeEdf, readLabels, alignLabels, toRecord } from '../prepare.js';
-import { rmlToCsv } from '../rml.js';
+import { rmlToCsv, rmlEvents } from '../rml.js';
+import { SOUND_FEATURES, SOUND_VERSION } from '../../web/core/sounds.js';
 
 const REPO = 'https://huggingface.co/datasets/dust-systems/psg-audio';
-const OUT = 'ml/work/psgaudio';
+const SOUNDS = process.argv.includes('--sounds');
+const OUT = SOUNDS ? 'ml/work/psgsounds' : 'ml/work/psgaudio';
 const TMP = 'ml/data/psgaudio/tmp';
 
 function curl(url, file) {
@@ -85,6 +91,7 @@ async function processPatient(p) {
     await curl(`${REPO}/resolve/main/${enc(p.rml)}`, join(dir, 'stages.rml'));
     writeFileSync(join(dir, 'stages.csv'), rmlToCsv(readFileSync(join(dir, 'stages.rml'), 'utf8')));
     const t1 = Date.now();
+    if (SOUNDS) return await soundRows(p, files, readFileSync(join(dir, 'stages.rml'), 'utf8'), out, t1 - t0);
     const log = await analyzeEdf(files, 'Mic');
     const y = alignLabels(readLabels(join(dir, 'stages.csv')), log.epochs.length, 0);
     const known = y.filter((c) => c >= 0).length;
@@ -94,6 +101,27 @@ async function processPatient(p) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+async function soundRows(p, files, xml, out, dlMs) {
+  const snores = rmlEvents(xml, ['Snore']);
+  const near = (t, margin) => snores.some((e) => t + 1 > e.t - margin && t < e.t + e.dur + margin);
+  const inside = (t) => snores.some((e) => t >= e.t + 0.25 && t + 1 <= e.t + e.dur - 0.25);
+  const snore = [], other = [];
+  await analyzeEdf(files, 'Mic', {
+    onSecond: (fp, sec) => {
+      if (sec.active < 0.15) return;
+      const row = fp.map((v) => Math.round(v * 1000) / 1000);
+      if (inside(sec.t)) snore.push(row);
+      else if (!near(sec.t, 15)) other.push(row);
+    },
+  });
+  // Keep "other" roughly in proportion so one patient doesn't dominate.
+  const keep = Math.min(other.length, 2 * snore.length + 100);
+  const step = other.length / Math.max(1, keep);
+  const otherKept = Array.from({ length: keep }, (_, i) => other[Math.floor(i * step)]);
+  writeFileSync(out, JSON.stringify({ id: p.id, soundVersion: SOUND_VERSION, names: SOUND_FEATURES, snore, other: otherKept }));
+  return `${p.id}: ${snore.length} snore s, ${otherKept.length} other s (download ${Math.round(dlMs / 1000)} s)`;
 }
 
 async function main() {

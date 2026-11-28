@@ -42,6 +42,26 @@ to learn from. So the app uses the model only for sleep vs wake (`use: "wake"`),
 and the rules split sleep into stages. Retrain with `--use stages` once phone
 recordings of healthier sleepers (e.g. Tao 2025) are available.
 
+## Sound classifier (web/models/sounds.json)
+
+Every second, the analyzer reduces the sound to a fingerprint (web/core/sounds.js:
+16 band levels, loudness above the floor, tonality, how fast it changes, the last
+few seconds' rhythm) and a small tree model labels it snore / cough / talk /
+breath / other. Only the per-epoch seconds of each kind are stored.
+
+    pip install pyarrow soundfile
+    # ESC-50 (ashraq/esc50 mirror, CC BY-NC 3.0) and MINDS-14 speech (PolyAI/minds14, CC BY 4.0)
+    #   -> ml/data/esc50/*.parquet, ml/data/speech/minds14-*.parquet
+    python3 -I ml/datasets/extract_clips.py ml/data/esc50/*.parquet ml/data/speech/minds14-*.parquet \
+        --max-per-file 60 --out ml/data/clips
+    node ml/sounds.js ml/data/clips --out ml/work/sounds.json
+    node ml/datasets/psgaudio.js --sounds --limit 24 --jobs 3   # real snoring, marked by the sleep lab
+    python3 ml/train_sounds.py ml/work/sounds.json --psg ml/work/psgsounds \
+        --out web/models/sounds.json --report ml/reports/sounds.md
+
+Results: [reports/sounds.md](reports/sounds.md). ESC-50 is non-commercial only:
+retrain without it before any commercial use.
+
 Not usable here: Sleep-EDF / MESA / SHHS (no audio); the Korean smartphone-audio
 studies (Hong et al. 2022/2023; data not public); AudioSet snoring (YouTube clips,
 no sleep stages).

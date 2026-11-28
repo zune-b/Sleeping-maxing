@@ -6,6 +6,7 @@
 // The night log is what gets stored and later scored by night.js.
 
 import { powerSpectrum } from './fft.js';
+import { SecondFingerprint, classifySecond } from './sounds.js';
 
 export const EPOCH_SEC = 30;
 
@@ -79,8 +80,12 @@ export class SoundAnalyzer {
    * @param {number} [opts.startTime] wall-clock ms of the first sample
    * @param {(e: object) => void} [opts.onEvent] called when an event ends
    * @param {(ep: object, i: number) => void} [opts.onEpoch] called when an epoch closes
+   * @param {object} [opts.soundModel] sound classifier (ml/train_sounds.py); adds
+   *   seconds of snoring / coughing / talking / breathing / other sound to each epoch
+   * @param {(fp: number[], sec: object, cls: string|null) => void} [opts.onSecond]
+   *   every second's sound fingerprint (used to build training data)
    */
-  constructor({ sampleRate, startTime = Date.now(), onEvent, onEpoch } = {}) {
+  constructor({ sampleRate, startTime = Date.now(), onEvent, onEpoch, soundModel, onSecond } = {}) {
     if (!sampleRate) throw new Error('sampleRate is required');
     this.sampleRate = sampleRate;
     this.start = startTime;
@@ -122,10 +127,23 @@ export class SoundAnalyzer {
     this.envT = 0;
 
     this.level = -100; // last frame dB, for live meters
+
+    this.soundModel = soundModel || null;
+    this.soundSec = { breath: 0, snore: 0, cough: 0, talk: 0, other: 0 };
+    this.fp = soundModel || onSecond
+      ? new SecondFingerprint(sampleRate, this.frameSize, (fp, sec) => {
+        const cls = this.soundModel ? classifySecond(this.soundModel, fp, sec.active) : null;
+        if (cls && cls !== 'quiet') {
+          this.ep.snd[cls] = (this.ep.snd[cls] || 0) + 1;
+          this.soundSec[cls]++;
+        }
+        if (onSecond) onSecond(fp, sec, cls);
+      })
+      : null;
   }
 
   _newEpochAcc() {
-    return { pow: 0, max: -Infinity, floor: 0, n: 0, dbs: [], low: 0, mid: 0, high: 0, flat: 0 };
+    return { pow: 0, max: -Infinity, floor: 0, n: 0, dbs: [], low: 0, mid: 0, high: 0, flat: 0, snd: {} };
   }
 
   /** Feed mono samples in [-1, 1]. */
@@ -156,6 +174,7 @@ export class SoundAnalyzer {
       this.env = [];
       this.envN = 0;
       this.envAcc = 0;
+      if (this.fp) this.fp.reset();
     }
   }
 
@@ -191,6 +210,7 @@ export class SoundAnalyzer {
     this._updateFloor(db);
     const excess = this.floor === null ? 0 : db - this.floor;
     this._detect(excess, db, bands, flatness);
+    if (this.fp) this.fp.push(p, excess, this.t);
 
     if (!this.event) {
       const a = Math.min(1, this.frameSec / 10);
@@ -399,6 +419,11 @@ export class SoundAnalyzer {
         fl: round(ep.flat / ep.n, 3),
         es: this._envelopeSpread(),
       };
+      if (this.soundModel) {
+        // Seconds of each kind of sound, from the sound classifier.
+        const s = ep.snd;
+        Object.assign(out, { sn: s.snore || 0, co: s.cough || 0, tk: s.talk || 0, bt: s.breath || 0, ot: s.other || 0 });
+      }
     }
     this.epochs[i] = out;
     this._pruneBreaths();
@@ -493,7 +518,10 @@ export class SoundAnalyzer {
       level: this.level,
       floor: this.floor,
       counts: c,
-      snoreSec: this.events.filter((e) => e.type === 'snore').reduce((s, e) => s + e.dur, 0),
+      snoreSec: this.soundModel
+        ? this.soundSec.snore
+        : this.events.filter((e) => e.type === 'snore').reduce((s, e) => s + e.dur, 0),
+      soundSec: this.soundModel ? { ...this.soundSec } : null,
     };
   }
 
@@ -507,6 +535,7 @@ export class SoundAnalyzer {
       epochSec: EPOCH_SEC,
       epochs: this.epochs.slice(),
       events: this.events.slice(),
+      ...(this.soundModel ? { soundModel: this.soundModel.meta?.name || 'sound model' } : {}),
     };
   }
 

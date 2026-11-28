@@ -1,6 +1,7 @@
 import { analyzeNight, fmtH } from './core/night.js';
 import { loadModel } from './core/model.js';
 import { eventKind } from './core/analyzer.js';
+import { SOUND_VERSION } from './core/sounds.js';
 import { NightRecorder, Chime } from './recorder.js';
 import { drawHypnogram, drawSound, STAGE_ROWS, STAGE_LABELS } from './charts.js';
 import * as store from './store.js';
@@ -13,6 +14,11 @@ let model = null;
 const modelReady = loadModel('models/stager.json').then((m) => {
   model = m && !m.meta?.synthetic ? m : null;
   return model;
+});
+// Sound classifier (snore / cough / talk), run live while recording.
+let soundModel = null;
+loadModel('models/sounds.json').then((m) => {
+  soundModel = m && m.kind === 'sounds' && m.soundVersion === SOUND_VERSION ? m : null;
 });
 const analyze = (log, goal) => analyzeNight(log, { targetSleepHours: goal, model });
 const views = ['home', 'night', 'alarm', 'result'];
@@ -148,6 +154,7 @@ function planAlarm(startMs) {
 async function startNight(resumeFrom = null) {
   $('btn-start').disabled = true;
   recorder = new NightRecorder({
+    soundModel,
     onEpoch: (_ep, _i, analyzer) => {
       store.kvSet('current', { log: analyzer.snapshot(), goal: settings.goal, alarm: alarmPlan }).catch(() => {});
     },
@@ -192,7 +199,9 @@ function tick() {
     : `Recording · ${fmtH(s.elapsedSec / 60)}`;
   const lvl = Math.max(0, Math.min(1, (s.level - (s.floor ?? -90) + 3) / 30));
   $('meter-fill').style.width = `${lvl * 100}%`;
-  $('c-counts').textContent = `${plural(s.counts.movement, 'movement')} · ${plural(s.counts.snore, 'snore')}`;
+  $('c-counts').textContent = s.soundSec
+    ? `${plural(s.counts.movement, 'movement')} · snoring ${fmtH(s.soundSec.snore / 60)} · talking ${fmtH(s.soundSec.talk / 60)}`
+    : `${plural(s.counts.movement, 'movement')} · ${plural(s.counts.snore, 'snore')}`;
   checkAlarm(a);
 }
 
@@ -349,6 +358,10 @@ function renderResult(night) {
     ['Snoring', `${m.snoreMin} min (${m.snorePct}%)`],
     ['Breathing', m.breathRate ? `~${m.breathRate} / min` : '—'],
     ['Long noises', String(m.noiseEvents)],
+    ...(m.soundModel ? [
+      ['Talking while asleep', m.talkMin ? fmtH(m.talkMin) : 'none'],
+      ['Coughing', m.coughSec ? `${m.coughSec} s` : 'none'],
+    ] : []),
     ['Not recorded', m.gapMin ? `${Math.round(m.gapMin)} min` : 'none'],
   ];
   $('metrics').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');

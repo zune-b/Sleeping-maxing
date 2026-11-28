@@ -170,7 +170,7 @@
   <h2>How it works</h2>
   <ol class="how">
     <li><b>Listen.</b> Every ~50 ms the microphone signal is turned into a few numbers: loudness, how much energy is in low, mid and high frequencies, and how tonal it is. The audio itself is thrown away.</li>
-    <li><b>Detect sounds.</b> Anything clearly above the room's background level becomes an event. Short sounds that repeat with your breathing rhythm are breaths, or snores if they're low and buzzy. Irregular rustles are movement. Long sounds are noise (traffic, talking).</li>
+    <li><b>Detect sounds.</b> Anything clearly above the room's background level becomes an event. Short sounds that repeat with your breathing rhythm are breaths, or snores if they're low and buzzy. Irregular rustles are movement. Long sounds are noise (traffic, TV). Every second, a small AI model trained on thousands of labeled sounds also tells snoring, coughing, talking and breathing apart, right on your phone.</li>
     <li><b>Asleep or awake.</b> Every 30 s gets an activity value from movement. A weighted window over neighbouring minutes decides sleep vs. wake, the same idea wrist actigraphy uses.</li>
     <li><b>Stages.</b> Sleep runs in ~90 min cycles, and you tend to shift position between them. Quiet stretches with very regular breathing early in a cycle are scored deep; quiet stretches with irregular breathing late in a cycle are REM; the rest is light.</li>
     <li><b>Score.</b> Duration 30%, efficiency 20%, restfulness 15%, time to fall asleep 10%, deep sleep 10%, snoring 10%, REM 5%.</li>

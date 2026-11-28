@@ -15,7 +15,8 @@ const MIC_CONSTRAINTS = {
 };
 
 export class NightRecorder {
-  constructor({ onEpoch, onStatus } = {}) {
+  constructor({ onEpoch, onStatus, soundModel } = {}) {
+    this.soundModel = soundModel || null;
     this.onEpoch = onEpoch || (() => {});
     this.onStatus = onStatus || (() => {});
     this.analyzer = null;
@@ -39,6 +40,7 @@ export class NightRecorder {
       sampleRate: this.ctx.sampleRate,
       startTime: resumeFrom?.start ?? Date.now(),
       onEpoch: (ep, i) => this.onEpoch(ep, i, this.analyzer),
+      soundModel: this.soundModel,
     });
     // Continue a night that was cut short (page reload / crash).
     if (resumeFrom) this.analyzer.restore(resumeFrom);

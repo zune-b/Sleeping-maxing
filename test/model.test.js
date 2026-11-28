@@ -90,3 +90,26 @@ test('shipped model: JS inference matches LightGBM', { skip: !shipped && 'no shi
     q.forEach((v, c) => assert.ok(Math.abs(v - p[c]) < 1e-4, `class ${c}: ${v} vs ${p[c]}`));
   }
 });
+
+test('sound fingerprints: fixed layout, classifier runs inside the analyzer', async () => {
+  const { SOUND_FEATURES } = await import('../web/core/sounds.js');
+  const SOUNDS = new URL('../web/models/sounds.json', import.meta.url);
+  const sm = existsSync(SOUNDS) ? JSON.parse(readFileSync(SOUNDS, 'utf8')) : null;
+  const fps = [];
+  const p = plan([['light', 3], ['deep', 3, { snore: true }]], 3);
+  const a = new SoundAnalyzer({ sampleRate: SR, startTime: 0, soundModel: sm, onSecond: (fp) => fps.push(fp) });
+  synthesize(p, (b) => a.push(b));
+  const log = a.finish();
+  assert.ok(fps.length >= 350, `${fps.length} seconds`);
+  assert.ok(fps.every((fp) => fp.length === SOUND_FEATURES.length && fp.every(Number.isFinite)));
+  if (!sm) return;
+  assert.deepEqual(sm.features, SOUND_FEATURES);
+  for (const { x, p: q } of sm.parity) {
+    const r = predictProba(sm, x.map((v) => (v === null ? NaN : v)));
+    r.forEach((v, c) => assert.ok(Math.abs(v - q[c]) < 1e-4, `class ${c}: ${v} vs ${q[c]}`));
+  }
+  assert.ok(log.soundModel);
+  assert.ok(log.epochs.every((e) => e.gap || Number.isFinite(e.sn)));
+  const r = analyzeNight(log);
+  assert.ok(Number.isFinite(r.metrics.talkMin) && Number.isFinite(r.metrics.coughSec));
+});

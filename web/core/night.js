@@ -28,6 +28,8 @@ export const STAGES = ['wake', 'rem', 'light', 'deep'];
 
 export function analyzeNight(log, { targetSleepHours = 8, model = null } = {}) {
   const n = log.epochs.length;
+  // Nights recorded with the sound classifier carry per-epoch sound seconds.
+  const soundModel = !!log.soundModel;
   const ep = Array.from({ length: n }, (_, i) => {
     const e = log.epochs[i] || { gap: true };
     return {
@@ -44,6 +46,9 @@ export function analyzeNight(log, { targetSleepHours = 8, model = null } = {}) {
       snoreSec: 0,
       noiseSec: 0,
       soundN: 0,
+      // From the sound classifier (seconds), when the night was recorded with one.
+      talkSec: e.tk ?? 0,
+      coughSec: e.co ?? 0,
       activity: 0,
       stage: e.gap ? 'gap' : 'wake',
     };
@@ -55,13 +60,21 @@ export function analyzeNight(log, { targetSleepHours = 8, model = null } = {}) {
     if (!e) continue;
     const kind = eventKind(ev);
     if (kind === 'movement') { e.moveN++; e.moveSec += Math.min(ev.dur, EPOCH_SEC); }
-    else if (kind === 'snore') e.snoreSec += ev.dur;
+    else if (kind === 'snore' && !soundModel) e.snoreSec += ev.dur;
     else if (kind === 'noise') e.noiseSec += Math.min(ev.dur, EPOCH_SEC);
     else if (kind === 'sound') e.soundN++;
   }
   for (const e of ep) {
+    if (soundModel) {
+      // The classifier listens to every second; a few stray "snore" seconds in
+      // an epoch are more likely a fan or a car than snoring.
+      const sn = log.epochs[e.i]?.sn ?? 0;
+      e.snoreSec = sn >= 5 ? sn : 0;
+    }
     // Room sounds count only a little: they rarely mean you are awake.
-    e.activity = e.moveN + 0.5 * e.moveSec + 0.1 * e.soundN + 0.05 * e.noiseSec;
+    // Talking and coughing usually do.
+    e.activity = e.moveN + 0.5 * e.moveSec + 0.1 * e.soundN + 0.05 * e.noiseSec +
+      0.15 * e.talkSec + 0.3 * e.coughSec;
   }
 
   let onset, final, cycles;
@@ -324,6 +337,8 @@ function computeMetrics(log, ep, onset, final, cycles) {
   const snoreEp = sleepRange.filter((e) => e.snoreSec >= 3 && e.stage !== 'wake').length;
   const moves = sleepRange.filter((e) => e.stage !== 'wake').reduce((s, e) => s + e.moveN, 0);
   const noiseEvents = log.events.filter((e) => eventKind(e) === 'noise').length;
+  const talkSec = sleepRange.reduce((s, e) => s + e.talkSec, 0);
+  const coughSec = ep.reduce((s, e) => s + e.coughSec, 0);
   const rates = sleepRange.filter((e) => e.reg !== null && e.reg >= 0.3 && e.rate).map((e) => e.rate);
   const dbs = valid.map((e) => e.db).filter((x) => x !== null);
   const floors = valid.map((e) => e.floor).filter((x) => x !== null);
@@ -346,6 +361,9 @@ function computeMetrics(log, ep, onset, final, cycles) {
     snorePct: sleepEp ? round((100 * snoreEp) / sleepEp, 1) : 0,
     movementsPerHour: tst > 0 ? round(moves / (tst / 60), 1) : 0,
     noiseEvents,
+    soundModel: !!log.soundModel,
+    talkMin: round(talkSec / 60, 1),
+    coughSec: Math.round(coughSec),
     cycles: cycles.length,
     breathRate: rates.length ? round(median(rates), 1) : null,
     roomDb: dbs.length ? round(median(dbs), 1) : null,
@@ -413,6 +431,8 @@ function makeInsights(m, score) {
   if (by.latency < 80) tips.push(`It took about ${Math.round(m.latencyMin)} min to fall asleep. Dim screens and a steady bedtime usually shorten this.`);
   if (by.restfulness < 70) tips.push(`${m.awakenings} awakening${m.awakenings === 1 ? '' : 's'} and ${m.movementsPerHour} movements per hour: your sleep was broken up.`);
   if (by.snoring < 80) tips.push(`Snoring in ${m.snorePct}% of your sleep. Sleeping on your side, and skipping alcohol before bed, often helps. Loud, frequent snoring is worth raising with a doctor.`);
+  if (m.talkMin >= 1) tips.push(`About ${Math.round(m.talkMin)} min of talking was heard while you were asleep. Sleep talking is common and usually harmless; if it's someone else, earplugs may help.`);
+  if (m.coughSec >= 20) tips.push(`Coughing was heard for about ${m.coughSec} s. If it keeps happening, a cold, dry air or reflux can be the cause.`);
   if (m.noiseEvents >= 5) tips.push(`${m.noiseEvents} long noises (traffic, talking, TV) were picked up. A quieter room or white noise may help.`);
   if (!tips.length) tips.push('A solid night. Keep your bedtime consistent to stay here.');
   return tips;

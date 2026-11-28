@@ -22,6 +22,19 @@ export function rmlStageChanges(xml, which = 'UserStaging') {
   return out.sort((a, b) => a.t - b.t);
 }
 
+/** Scored events of the given types, e.g. ['Snore'] -> [{type, t, dur}] sorted by start. */
+export function rmlEvents(xml, types) {
+  const out = [];
+  for (const m of xml.matchAll(/<Event\b([^>]*)>/g)) {
+    const type = m[1].match(/Type="([^"]+)"/)?.[1];
+    if (!types.includes(type)) continue;
+    const t = Number(m[1].match(/Start="([^"]+)"/)?.[1]);
+    const dur = Number(m[1].match(/Duration="([^"]+)"/)?.[1]);
+    if (Number.isFinite(t) && Number.isFinite(dur)) out.push({ type, t, dur });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
 /** Recording length in seconds (sum of <Segment><Duration>), or null. */
 export function rmlDuration(xml) {
   const ds = [...xml.matchAll(/<Segment>[\s\S]*?<Duration>([\d.]+)<\/Duration>[\s\S]*?<\/Segment>/g)].map((m) => Number(m[1]));

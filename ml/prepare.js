@@ -98,7 +98,7 @@ function refeature(dir) {
 }
 
 /** Run the analyzer over one channel of consecutive EDF files. */
-export async function analyzeEdf(files, channel) {
+export async function analyzeEdf(files, channel, opts = {}) {
   const match = /^\/.*\/$/.test(channel) ? new RegExp(channel.slice(1, -1), 'i') : channel;
   let analyzer = null;
   for (const file of files) {
@@ -106,7 +106,7 @@ export async function analyzeEdf(files, channel) {
     for await (const chunk of edfChannel(file, match, h)) {
       if (!analyzer) {
         const sig = h.signals.find((s) => (match instanceof RegExp ? match.test(s.label) : s.label === match));
-        analyzer = new SoundAnalyzer({ sampleRate: sig.sampleRate, startTime: 0 });
+        analyzer = new SoundAnalyzer({ sampleRate: sig.sampleRate, startTime: 0, ...opts });
       }
       analyzer.push(chunk);
     }
