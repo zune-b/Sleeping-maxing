@@ -104,6 +104,26 @@ export function stageWithModel(log, model) {
   return { stages, probs };
 }
 
+/**
+ * Probability of being awake for every epoch (null for gaps), averaged over
+ * the epoch and its two neighbours. Used when model.use === 'wake': the model
+ * decides asleep vs awake and the rules split sleep into stages.
+ */
+export function wakeProbs(log, model) {
+  if (model.featureVersion !== FEATURE_VERSION) {
+    throw new Error(`Model expects features v${model.featureVersion}, app computes v${FEATURE_VERSION}`);
+  }
+  const w = model.classes.indexOf('wake');
+  const { rows, gap } = epochFeatures(log);
+  const raw = rows.map((x, i) => (gap[i] ? null : predictProba(model, x)[w]));
+  return raw.map((p, i) => {
+    if (p === null) return null;
+    let s = 0, c = 0;
+    for (let j = i - 1; j <= i + 1; j++) if (j >= 0 && j < raw.length && raw[j] !== null) { s += raw[j]; c++; }
+    return s / c;
+  });
+}
+
 /** Fetch a model JSON; resolves to null if there is none (the app then uses rules). */
 export async function loadModel(url) {
   try {

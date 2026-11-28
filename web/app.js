@@ -353,7 +353,9 @@ function renderResult(night) {
   ];
   $('metrics').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
 
-  $('staging-note').textContent = r.staging.method === 'model'
+  $('staging-note').textContent = r.staging.method === 'hybrid'
+    ? `Asleep vs awake from a model trained on ${r.staging.trainedOn}; light / deep / REM from movement, breathing rhythm and sleep-cycle timing. Treat stages as a trend, not a diagnosis.`
+    : r.staging.method === 'model'
     ? `Stages from a model trained on ${r.staging.trainedOn}${model?.meta?.cv
       ? `; it agreed with expert-scored sleep studies ${Math.round(model.meta.cv.accuracy * 100)}% of the time in validation`
       : ''}. Treat them as a trend, not a diagnosis.`

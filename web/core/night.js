@@ -11,9 +11,11 @@
 //
 // If a trained model is passed (see model.js / ml/), it replaces the three
 // rule-based staging steps; onset detection, metrics and the score stay the same.
+// A model with use: 'wake' only replaces the sleep/wake step; the rules then
+// split sleep into light / deep / REM.
 
 import { EPOCH_SEC, eventKind } from './analyzer.js';
-import { stageWithModel } from './model.js';
+import { stageWithModel, wakeProbs } from './model.js';
 
 const EPM = 60 / EPOCH_SEC; // epochs per minute
 
@@ -63,8 +65,19 @@ export function analyzeNight(log, { targetSleepHours = 8, model = null } = {}) {
   }
 
   let onset, final, cycles;
-  const method = model && n ? 'model' : 'rules';
-  if (method === 'model') {
+  const method = !model || !n ? 'rules' : model.use === 'wake' ? 'hybrid' : 'model';
+  if (method === 'hybrid') {
+    const pw = wakeProbs(log, model);
+    const th = model.wakeThreshold ?? 0.4;
+    for (let i = 0; i < n; i++) {
+      if (ep[i].gap) continue;
+      // Snoring means asleep, whatever the model says.
+      ep[i].stage = pw[i] > th && ep[i].snoreSec < 3 ? 'wake' : 'sleep';
+    }
+    ({ onset, final } = findSleepPeriod(ep));
+    cycles = onset >= 0 ? findCycles(ep, onset, final) : [];
+    if (onset >= 0) assignStages(ep, cycles);
+  } else if (method === 'model') {
     const { stages } = stageWithModel(log, model);
     for (let i = 0; i < n; i++) {
       ep[i].stage = stages[i] === 'gap' ? 'gap' : stages[i] === 'wake' ? 'wake' : 'sleep';
@@ -94,7 +107,7 @@ export function analyzeNight(log, { targetSleepHours = 8, model = null } = {}) {
     metrics,
     score,
     insights,
-    staging: method === 'model'
+    staging: method !== 'rules'
       ? { method, model: model.meta?.name || 'model', trainedOn: model.meta?.trainedOn || null }
       : { method },
   };

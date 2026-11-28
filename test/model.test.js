@@ -68,3 +68,25 @@ test('analyzeNight uses a model when given one', { skip: !model && 'no fixture m
   assert.equal(stages.length, log.epochs.length);
   assert.equal(analyzeNight(log).staging.method, 'rules');
 });
+
+test('a sleep/wake model (use: wake) lets the rules split sleep into stages', { skip: !model && 'no fixture model' }, () => {
+  const p = plan([['wake', 10], ['light', 20], ['deep', 30], ['light', 10], ['rem', 20], ['wake', 5]], 12);
+  const a = new SoundAnalyzer({ sampleRate: SR, startTime: 0 });
+  synthesize(p, (b) => a.push(b));
+  const log = a.finish();
+  const r = analyzeNight(log, { model: { ...model, use: 'wake', wakeThreshold: 0.4 } });
+  assert.equal(r.staging.method, 'hybrid');
+  assert.equal(r.epochs.length, log.epochs.length);
+  assert.ok(r.epochs.every((e) => ['wake', 'light', 'deep', 'rem', 'gap'].includes(e.stage)));
+});
+
+// The model the app ships, if there is one: JS must give the same probabilities as Python.
+const SHIPPED = new URL('../web/models/stager.json', import.meta.url);
+const shipped = existsSync(SHIPPED) ? JSON.parse(readFileSync(SHIPPED, 'utf8')) : null;
+test('shipped model: JS inference matches LightGBM', { skip: !shipped && 'no shipped model' }, () => {
+  assert.equal(shipped.meta.synthetic, false);
+  for (const { x, p } of shipped.parity) {
+    const q = predictProba(shipped, x.map((v) => (v === null ? NaN : v)));
+    q.forEach((v, c) => assert.ok(Math.abs(v - p[c]) < 1e-4, `class ${c}: ${v} vs ${p[c]}`));
+  }
+});

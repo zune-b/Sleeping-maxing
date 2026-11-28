@@ -26,6 +26,22 @@ and wake more than average and have less deep sleep. A model trained on them is
 a much better starting point than rules, but it should still be checked on
 healthy sleepers.
 
+## The shipped model (web/models/stager.json)
+
+Trained on 78 PSG-Audio nights (347 h, CC BY 4.0, downloaded from the Hugging
+Face mirror with `node ml/datasets/psgaudio.js --limit 80 --jobs 3`), then:
+
+    python3 ml/train.py ml/work/psgaudio --name "Sleep/wake model (PSG-Audio)" \
+        --use wake --rounds 60 --out web/models/stager.json --report ml/reports/stager.md
+
+Night-wise cross-validation ([report](reports/stager.md)) showed that audio alone
+separates **asleep vs awake** well (sleep-time error 19 min vs 36 min for the
+rules, wake κ 0.33 vs 0.00), but light / deep / REM poorly (κ ≈ 0.1): these
+patients have little deep sleep and REM (4% and 2% of epochs), so there is little
+to learn from. So the app uses the model only for sleep vs wake (`use: "wake"`),
+and the rules split sleep into stages. Retrain with `--use stages` once phone
+recordings of healthier sleepers (e.g. Tao 2025) are available.
+
 Not usable here: Sleep-EDF / MESA / SHHS (no audio); the Korean smartphone-audio
 studies (Hong et al. 2022/2023; data not public); AudioSet snoring (YouTube clips,
 no sleep stages).

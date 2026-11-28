@@ -102,6 +102,20 @@ def viterbi(P, hmm, alpha):
     return path
 
 
+def model_prior(booster, nights, it=None):
+    """Average class probability the trees give on their own training data.
+
+    The HMM divides the trees' output by this to get a scaled likelihood. It
+    must be the *model's* prior, not the label frequencies: the trees were
+    trained with class weights, so their outputs are already partly
+    rebalanced, and dividing by raw label frequencies again would wildly
+    over-boost rare stages (REM is ~2% of epochs in PSG-Audio).
+    """
+    X, _ = stack(nights)
+    p = booster.predict(X, num_iteration=it).mean(axis=0)
+    return (p / p.sum()).tolist()
+
+
 # --------------------------------------------------------------------- model
 
 PARAMS = {
@@ -174,16 +188,17 @@ def evaluate(pairs):
     return out
 
 
-def cross_validate(nights, folds, alphas):
+def cross_validate(nights, folds, alphas, rounds=None):
     hmm_by_fold, probs, iters = [], {}, []
     gkf = GroupKFold(n_splits=folds)
     ids = [n["id"] for n in nights]
     for f, (tr_i, te_i) in enumerate(gkf.split(np.zeros(len(nights)), groups=ids)):
         tr = [nights[i] for i in tr_i]
         te = [nights[i] for i in te_i]
-        b, it = train_booster(tr)
+        b, it = train_booster(tr, rounds=rounds)
         iters.append(it)
         hmm = fit_hmm(tr)
+        hmm["prior"] = model_prior(b, tr, it)
         for n in te:
             probs[n["id"]] = (b.predict(n["X"], num_iteration=it), hmm)
         print(f"  fold {f + 1}/{folds}: {len(tr)} train nights, {len(te)} test nights, {it} rounds", flush=True)
@@ -198,7 +213,37 @@ def cross_validate(nights, folds, alphas):
         results[f"trees+hmm(alpha={a})"] = r
         if best is None or r["kappa"] > results[best]["kappa"]:
             best = f"trees+hmm(alpha={a})"
-    return results, best, int(np.median(iters))
+    return results, best, int(np.median(iters)), probs
+
+
+def smooth3(a):
+    """3-epoch moving average, same as wakeProbs() in web/core/model.js."""
+    s = np.convolve(a, np.ones(3), mode="same")
+    c = np.convolve(np.ones(len(a)), np.ones(3), mode="same")
+    return s / c
+
+
+def wake_eval(nights, probs, threshold):
+    """Sleep vs wake only: model (smoothed wake probability > threshold) vs rules."""
+    out = {}
+    for name in ("rules", "model"):
+        T_, P_, err = [], [], []
+        for n in nights:
+            y = n["y"]
+            m = y >= 0
+            pred = n["rules"] == 0 if name == "rules" else smooth3(probs[n["id"]][0][:, 0]) > threshold
+            t, p = y[m] == 0, pred[m]
+            T_.append(t); P_.append(p)
+            err.append(abs((~t).sum() - (~p).sum()) * EPOCH_MIN)
+        t, p = np.concatenate(T_), np.concatenate(P_)
+        out[name] = {
+            "accuracy": float((t == p).mean()),
+            "kappa": float(cohen_kappa_score(t, p)),
+            "wake_found": float(p[t].mean()),
+            "sleep_found": float((~p[~t]).mean()),
+            "tst_error_min": float(np.mean(err)),
+        }
+    return out
 
 
 # --------------------------------------------------------------------- export
@@ -249,7 +294,7 @@ def pct(x):
     return f"{100 * x:.1f}%"
 
 
-def report_md(name, nights, results, best, cv_folds):
+def report_md(name, nights, results, best, cv_folds, wake=None, threshold=None):
     srcs = sorted({n["source"] for n in nights})
     hours = sum(len(n["y"]) for n in nights) * EPOCH_MIN / 60
     lines = [
@@ -285,6 +330,22 @@ def report_md(name, nights, results, best, cv_folds):
         "Sleep-time / deep % / REM % errors are mean absolute differences per night between the",
         "method and the expert hypnogram, i.e. how far off the app's numbers would be.",
     ]
+    if wake:
+        lines += [
+            "",
+            f"## Sleep vs wake (what the app uses this model for)",
+            "",
+            f"The app uses the model only to decide asleep vs awake (3-epoch smoothed wake",
+            f"probability > {threshold}); the rules then split sleep into light / deep / REM.",
+            "",
+            "| Method | Accuracy | Cohen's κ | Wake epochs found | Sleep epochs found | Sleep-time error |",
+            "|---|---|---|---|---|---|",
+        ]
+        for k, r in wake.items():
+            lines.append(
+                f"| {k} | {pct(r['accuracy'])} | {r['kappa']:.2f} | {pct(r['wake_found'])} | "
+                f"{pct(r['sleep_found'])} | {r['tst_error_min']:.0f} min |"
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -297,9 +358,13 @@ def main():
     ap.add_argument("--report", help="markdown report to write")
     ap.add_argument("--name", default="Sleep stager")
     ap.add_argument("--folds", type=int, default=5)
-    ap.add_argument("--rounds", type=int, help="fixed boosting rounds for the final model (default: from CV)")
+    ap.add_argument("--rounds", type=int, help="fixed boosting rounds, also used in CV (default: early stopping)")
     ap.add_argument("--leaves", type=int, help="override num_leaves (e.g. small test models)")
     ap.add_argument("--no-cv", action="store_true", help="skip cross-validation (needs --rounds)")
+    ap.add_argument("--use", choices=["stages", "wake"], default="stages",
+                    help="what the app uses the model for: all stages, or only sleep vs wake (rules split sleep into stages)")
+    ap.add_argument("--wake-threshold", type=float, default=0.4,
+                    help="with --use wake: an epoch is wake when its smoothed wake probability is above this")
     ap.add_argument("--parity", type=int, default=20, help="rows stored for the JS parity check")
     args = ap.parse_args()
 
@@ -312,7 +377,7 @@ def main():
     alpha, results, best, rounds = 1.0, None, None, args.rounds
     if not args.no_cv:
         folds = min(args.folds, len(nights))
-        results, best, cv_rounds = cross_validate(nights, folds, alphas=[0.5, 0.75, 1.0])
+        results, best, cv_rounds, cv_probs = cross_validate(nights, folds, alphas=[0.5, 0.75, 1.0], rounds=args.rounds)
         alpha = float(best.split("alpha=")[1].rstrip(")"))
         rounds = rounds or cv_rounds
         for k, r in results.items():
@@ -323,6 +388,7 @@ def main():
     booster, _ = train_booster(nights, rounds=rounds)
     trees, num_class = export_trees(booster)
     hmm = fit_hmm(nights)
+    hmm["prior"] = model_prior(booster, nights)
     hmm["alpha"] = alpha
 
     # Parity samples: JS must reproduce these probabilities (test/model.test.js).
@@ -342,6 +408,8 @@ def main():
         "numClass": num_class,
         "trees": trees,
         "hmm": hmm,
+        "use": args.use,
+        "wakeThreshold": args.wake_threshold,
         "meta": {
             "name": args.name,
             "created": dt.date.today().isoformat(),
@@ -366,7 +434,8 @@ def main():
     if args.report and results is not None:
         os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
         with open(args.report, "w") as fh:
-            fh.write(report_md(args.name, nights, results, best, min(args.folds, len(nights))))
+            wake = wake_eval(nights, cv_probs, args.wake_threshold) if args.use == "wake" else None
+            fh.write(report_md(args.name, nights, results, best, min(args.folds, len(nights)), wake, args.wake_threshold))
         print(f"wrote {args.report}")
 
 
