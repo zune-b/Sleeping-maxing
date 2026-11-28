@@ -3,6 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Privacy lock: the page may only load its own files from this site and
+       can never send anything to another server. Recordings are analyzed and
+       stored on the phone only. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#090b14">
   <meta name="apple-mobile-web-app-title" content="Sleeping-maxing">
   <meta name="description" content="Sound-based sleep tracker. Records your bedroom with the phone microphone and scores your sleep. All analysis stays on your phone.">
