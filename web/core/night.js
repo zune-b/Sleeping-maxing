@@ -228,8 +228,16 @@ const DEEP_STRENGTH = [1, 0.8, 0.45, 0.25, 0.15];
 const REM_STRENGTH = [0.35, 0.65, 0.85, 1, 1];
 
 function assignStages(ep, cycles) {
-  const act = smooth(ep.map((e) => (e.gap ? null : e.activity)), 3);
-  const reg = smooth(ep.map((e) => e.reg), 2);
+  // Depth depends on *your* movement, not on room sounds (a ventilation hum
+  // doesn't make sleep lighter; real arousals already show up as wake).
+  const body = (e) => e.moveN + 0.5 * e.moveSec;
+  const act = smooth(ep.map((e) => (e.gap ? null : body(e))), 3);
+  // Breathing regularity only means something if breathing was audible this
+  // night. If the regularity is low nearly everywhere, it is measuring room
+  // noise, which looks "irregular" and would wrongly push deep sleep to REM.
+  const regs = ep.map((e) => e.reg).filter((r) => r !== null).sort((a, b) => a - b);
+  const audible = regs.length > 20 && regs[regs.length >> 1] >= 0.3;
+  const reg = smooth(ep.map((e) => (audible ? e.reg : null)), 2);
 
   for (let c = 0; c < cycles.length; c++) {
     const [a, b] = cycles[c];
