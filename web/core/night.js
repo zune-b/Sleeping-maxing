@@ -47,8 +47,10 @@ export function analyzeNight(log, { targetSleepHours = 8, model = null } = {}) {
       noiseSec: 0,
       soundN: 0,
       // From the sound classifier (seconds), when the night was recorded with one.
-      talkSec: e.tk ?? 0,
-      coughSec: e.co ?? 0,
+      // A few stray seconds are more often a misheard room sound than real talk
+      // or a cough, so only epochs with enough of them count.
+      talkSec: (e.tk ?? 0) >= 5 ? e.tk : 0,
+      coughSec: (e.co ?? 0) >= 2 ? e.co : 0,
       activity: 0,
       stage: e.gap ? 'gap' : 'wake',
     };
