@@ -1,5 +1,6 @@
 import { analyzeNight, fmtH } from './core/night.js';
 import { loadModel } from './core/model.js';
+import { eventKind } from './core/analyzer.js';
 import { NightRecorder, Chime } from './recorder.js';
 import { drawHypnogram, drawSound, STAGE_ROWS, STAGE_LABELS } from './charts.js';
 import * as store from './store.js';
@@ -203,7 +204,7 @@ function checkAlarm(a) {
   // Inside the window: ring when you stir (movement in the last minute, no snoring).
   const since = a.t - 60;
   const recent = a.events.filter((e) => e.t >= since);
-  const moved = recent.some((e) => e.type === 'movement');
+  const moved = recent.some((e) => eventKind(e) === 'movement');
   const snoring = recent.some((e) => e.type === 'snore');
   if (moved && !snoring) fireAlarm('You were stirring in light sleep, so we woke you a little early.');
 }

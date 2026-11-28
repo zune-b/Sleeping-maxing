@@ -12,7 +12,7 @@
 // If a trained model is passed (see model.js / ml/), it replaces the three
 // rule-based staging steps; onset detection, metrics and the score stay the same.
 
-import { EPOCH_SEC } from './analyzer.js';
+import { EPOCH_SEC, eventKind } from './analyzer.js';
 import { stageWithModel } from './model.js';
 
 const EPM = 60 / EPOCH_SEC; // epochs per minute
@@ -51,13 +51,15 @@ export function analyzeNight(log, { targetSleepHours = 8, model = null } = {}) {
     const k = Math.floor(ev.t / EPOCH_SEC);
     const e = ep[k];
     if (!e) continue;
-    if (ev.type === 'movement') { e.moveN++; e.moveSec += Math.min(ev.dur, EPOCH_SEC); }
-    else if (ev.type === 'snore') e.snoreSec += ev.dur;
-    else if (ev.type === 'noise') e.noiseSec += Math.min(ev.dur, EPOCH_SEC);
-    else if (ev.type === 'sound') e.soundN++;
+    const kind = eventKind(ev);
+    if (kind === 'movement') { e.moveN++; e.moveSec += Math.min(ev.dur, EPOCH_SEC); }
+    else if (kind === 'snore') e.snoreSec += ev.dur;
+    else if (kind === 'noise') e.noiseSec += Math.min(ev.dur, EPOCH_SEC);
+    else if (kind === 'sound') e.soundN++;
   }
   for (const e of ep) {
-    e.activity = e.moveN + 0.5 * e.moveSec + 0.5 * e.soundN + 0.05 * e.noiseSec;
+    // Room sounds count only a little: they rarely mean you are awake.
+    e.activity = e.moveN + 0.5 * e.moveSec + 0.1 * e.soundN + 0.05 * e.noiseSec;
   }
 
   let onset, final, cycles;
@@ -300,7 +302,7 @@ function computeMetrics(log, ep, onset, final, cycles) {
   const snoreSec = sleepRange.reduce((s, e) => s + e.snoreSec, 0);
   const snoreEp = sleepRange.filter((e) => e.snoreSec >= 3 && e.stage !== 'wake').length;
   const moves = sleepRange.filter((e) => e.stage !== 'wake').reduce((s, e) => s + e.moveN, 0);
-  const noiseEvents = log.events.filter((e) => e.type === 'noise').length;
+  const noiseEvents = log.events.filter((e) => eventKind(e) === 'noise').length;
   const rates = sleepRange.filter((e) => e.reg !== null && e.reg >= 0.3 && e.rate).map((e) => e.rate);
   const dbs = valid.map((e) => e.db).filter((x) => x !== null);
   const floors = valid.map((e) => e.floor).filter((x) => x !== null);

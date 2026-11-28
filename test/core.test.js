@@ -107,3 +107,12 @@ test('empty night does not crash', () => {
   assert.equal(r.score.total, 0);
   assert.equal(r.metrics.asleepMin, 0);
 });
+
+test('bass-only room sounds are not body movement (lesson from a real night)', async () => {
+  const { eventKind } = await import('../web/core/analyzer.js');
+  const ev = (o) => ({ t: 0, dur: 1, peak: 10, lowFrac: 0.3, flat: 0.3, type: 'movement', ...o });
+  assert.equal(eventKind(ev({})), 'movement'); // broadband rustle
+  assert.equal(eventKind(ev({ lowFrac: 0.99 })), 'sound'); // rumble, ventilation, traffic
+  assert.equal(eventKind(ev({ lowFrac: 0.99, peak: 30 })), 'movement'); // a loud thump on the bed
+  assert.equal(eventKind(ev({ type: 'snore', lowFrac: 0.99 })), 'snore');
+});

@@ -44,6 +44,22 @@ const SNORE_MAX_FLATNESS = 0.25;
 
 const MOVEMENT_MAX_SEC = 10;
 
+// Body movement on bedding is a broadband rustle. Sounds with nearly all their
+// energy in the bass (building rumble, ventilation, traffic, doors elsewhere)
+// are not movement, unless they're loud enough to be a thump on the bed.
+// Learned from a real night: ~90% of "movements" were bass-only room noise.
+const MOVE_MAX_LOWFRAC = 0.85;
+const THUMP_DB = 25;
+
+/**
+ * Final kind of an event. Applied when analyzing, so nights recorded with
+ * older versions get the same classification.
+ */
+export function eventKind(ev) {
+  if (ev.type === 'movement' && ev.lowFrac >= MOVE_MAX_LOWFRAC && ev.peak < THUMP_DB) return 'sound';
+  return ev.type;
+}
+
 // Breathing envelope: 5 Hz samples, 60 s analysis window.
 const ENV_HZ = 5;
 const ENV_WINDOW = 60 * ENV_HZ;
@@ -271,6 +287,7 @@ export class SoundAnalyzer {
       ev.type = tonal ? 'sound' : 'movement';
       this._rhythmCandidate(ev, tonal ? 'tonal' : 'noisy');
     }
+    ev.type = eventKind(ev);
     this.events.push(ev);
     this.onEvent(ev);
   }
@@ -415,7 +432,8 @@ export class SoundAnalyzer {
     for (let k = this.events.length - 1; k >= 0; k--) {
       const e = this.events[k];
       if (e.t + e.dur < winStart) break;
-      if (e.type === 'movement' || e.type === 'noise') moveSec += e.dur;
+      const kind = eventKind(e);
+      if (kind === 'movement' || kind === 'noise') moveSec += e.dur;
     }
     if (moveSec > 3) return { reg: null, rate: null };
 
@@ -469,7 +487,7 @@ export class SoundAnalyzer {
   /** Live counters for the recording screen. */
   stats() {
     const c = { movement: 0, snore: 0, noise: 0, sound: 0, breath: 0 };
-    for (const e of this.events) c[e.type]++;
+    for (const e of this.events) c[eventKind(e)]++;
     return {
       elapsedSec: this.t,
       level: this.level,

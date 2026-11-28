@@ -1,5 +1,7 @@
 // Canvas charts: hypnogram and the night's sound timeline.
 
+import { eventKind } from './core/analyzer.js';
+
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 export const STAGE_ROWS = ['wake', 'rem', 'light', 'deep'];
@@ -119,7 +121,7 @@ export function drawSound(canvas, result, log) {
   // Movement ticks along the top.
   g.fillStyle = css('--stage-wake');
   for (const ev of log.events) {
-    if (ev.type !== 'movement') continue;
+    if (eventKind(ev) !== 'movement') continue;
     const x = xOf(result.start + ev.t * 1000);
     g.fillRect(x, 2, 1.5, 6);
   }

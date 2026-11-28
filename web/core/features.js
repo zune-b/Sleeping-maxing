@@ -6,11 +6,11 @@
 //
 // Missing values are NaN (the tree model routes them explicitly).
 
-import { EPOCH_SEC } from './analyzer.js';
+import { EPOCH_SEC, eventKind } from './analyzer.js';
 
 // Bump whenever the feature list or any computation changes; models record
 // the version they were trained with and refuse to run on another.
-export const FEATURE_VERSION = 3;
+export const FEATURE_VERSION = 4;
 
 const CONTEXT = [2, 10, 30]; // half-widths in epochs: ±1, ±5, ±15 minutes
 const CAP = 120; // cap for "epochs since/until movement"
@@ -24,13 +24,14 @@ function baseValues(log) {
   for (const ev of log.events) {
     const e = v[Math.floor(ev.t / EPOCH_SEC)];
     if (!e) continue;
-    if (ev.type === 'movement') {
+    const kind = eventKind(ev);
+    if (kind === 'movement') {
       e.moveN++;
       e.moveSec += Math.min(ev.dur, EPOCH_SEC);
       e.movePeak = Math.max(e.movePeak, ev.peak);
-    } else if (ev.type === 'snore') { e.snoreSec += ev.dur; e.snoreN++; }
-    else if (ev.type === 'noise') e.noiseSec += Math.min(ev.dur, EPOCH_SEC);
-    else if (ev.type === 'sound') e.soundN++;
+    } else if (kind === 'snore') { e.snoreSec += ev.dur; e.snoreN++; }
+    else if (kind === 'noise') e.noiseSec += Math.min(ev.dur, EPOCH_SEC);
+    else if (kind === 'sound') e.soundN++;
   }
   const num = (x) => (x === null || x === undefined ? NaN : x);
   for (let i = 0; i < n; i++) {
@@ -49,7 +50,7 @@ function baseValues(log) {
     e.reg = num(ep.reg);
     e.rate = num(ep.rate);
     e.br = e.gap ? NaN : ep.br || 0;
-    e.activity = e.moveN + 0.5 * e.moveSec + 0.5 * e.soundN + 0.05 * e.noiseSec;
+    e.activity = e.moveN + 0.5 * e.moveSec + 0.1 * e.soundN + 0.05 * e.noiseSec;
     if (e.gap) {
       for (const k of ['moveN', 'moveSec', 'movePeak', 'snoreSec', 'snoreN', 'noiseSec', 'soundN', 'activity']) e[k] = NaN;
     }
