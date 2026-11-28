@@ -8,3 +8,10 @@ night*.json
 ml/data/
 ml/work/
 __pycache__/
+# never commit personal nights exported from the app, or raw datasets
+sleep-*.json
+*.edf
+*.rml
+*.parquet
+*.f32
+.env*
